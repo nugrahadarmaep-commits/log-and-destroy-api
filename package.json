@@ -1,0 +1,26 @@
+{
+  "name": "log-and-destroy-api",
+  "module": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun run --hot src/index.ts",
+    "start": "bun run src/index.ts",
+    "db:push": "bunx drizzle-kit push",
+    "db:studio": "bunx drizzle-kit studio",
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "drizzle-kit": "^0.31.11"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@elysiajs/openapi": "^1.4.17",
+    "drizzle-orm": "^0.45.4",
+    "elysia": "^1.4.34",
+    "postgres": "^4.3.0"
+  }
+}
