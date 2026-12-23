@@ -1,5 +1,6 @@
 import { openapi } from "@elysiajs/openapi";
 import { Elysia } from "elysia";
+import { authRoutes } from "./routes/auth.route";
 import { catatanRoutes } from "./routes/catatan.route";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -26,13 +27,26 @@ export const app = new Elysia()
       documentation: {
         info: {
           title: "Log & Destroy API",
-          version: "1.0.0",
+          version: "2.0.0",
           description:
-            "REST API Backend (Bun + ElysiaJS + Drizzle ORM + Supabase) untuk Tugas Pemrograman Mobile Pertemuan 12.",
+            "REST API Backend (Bun + ElysiaJS + JWT + Argon2id + Drizzle ORM + Supabase) untuk Tugas Pemrograman Mobile Pertemuan 12 & 13.",
+        },
+        components: {
+          securitySchemes: {
+            bearerAuth: {
+              type: "http",
+              scheme: "bearer",
+              bearerFormat: "JWT",
+            },
+          },
         },
         tags: [
           { name: "Health", description: "Status server" },
-          { name: "Catatan", description: "CRUD catatan harian" },
+          { name: "Auth", description: "Registrasi, Login JWT, dan Profil" },
+          {
+            name: "Catatan",
+            description: "CRUD catatan harian (wajib Bearer JWT & Authorization)",
+          },
         ],
       },
     })
@@ -41,9 +55,11 @@ export const app = new Elysia()
     "/",
     () => ({
       service: "log-and-destroy-api",
+      version: "2.0.0",
       status: "running",
       docs: "/openapi",
       health: "/health",
+      auth: ["/auth/register", "/auth/login", "/auth/me"],
       catatan: "/catatan",
     }),
     {
@@ -67,6 +83,7 @@ export const app = new Elysia()
       },
     }
   )
+  .use(authRoutes)
   .use(catatanRoutes);
 
 if (!process.env.VERCEL) {

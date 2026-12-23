@@ -2,6 +2,7 @@ import { and, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../db";
 import { catatan, type CatatanRow } from "../db/schema";
+import { jwtPlugin, verifyBearerToken } from "../plugins/auth";
 
 const CatatanDtoSchema = t.Object({
   id: t.Number(),
@@ -15,6 +16,10 @@ const ErrorSchema = t.Object({
   error: t.String(),
 });
 
+const UNAUTHORIZED_BODY = {
+  error: "Sesi tidak valid atau telah kedaluwarsa. Silakan login ulang.",
+};
+
 function toCatatanDto(row: CatatanRow) {
   return {
     id: row.id,
@@ -26,10 +31,16 @@ function toCatatanDto(row: CatatanRow) {
 }
 
 export const catatanRoutes = new Elysia({ prefix: "/catatan" })
+  .use(jwtPlugin)
   .get(
     "",
-    async ({ query }) => {
-      const conditions: SQL[] = [];
+    async ({ headers, jwt, query, status }) => {
+      const authUser = await verifyBearerToken(jwt, headers.authorization);
+      if (!authUser) {
+        return status(401, UNAUTHORIZED_BODY);
+      }
+
+      const conditions: SQL[] = [eq(catatan.userId, authUser.userId)];
 
       if (query.status === "selesai") {
         conditions.push(eq(catatan.selesai, true));
@@ -47,14 +58,11 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
         if (searchCondition) conditions.push(searchCondition);
       }
 
-      const rows =
-        conditions.length > 0
-          ? await db
-              .select()
-              .from(catatan)
-              .where(and(...conditions))
-              .orderBy(desc(catatan.dibuatPada))
-          : await db.select().from(catatan).orderBy(desc(catatan.dibuatPada));
+      const rows = await db
+        .select()
+        .from(catatan)
+        .where(and(...conditions))
+        .orderBy(desc(catatan.dibuatPada));
 
       return rows.map(toCatatanDto);
     },
@@ -65,22 +73,31 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       }),
       response: {
         200: t.Array(CatatanDtoSchema),
+        401: ErrorSchema,
       },
       detail: {
         tags: ["Catatan"],
-        summary: "Ambil semua catatan",
+        summary: "Ambil semua catatan milik pengguna aktif",
+        security: [{ bearerAuth: [] }],
         description:
-          "Mengembalikan daftar catatan urut terbaru. Mendukung filter opsional ?status=belum|selesai dan ?q=kata_kunci.",
+          "Wajib Bearer JWT. Mengembalikan daftar catatan milik user yang sedang login, mendukung filter ?status=belum|selesai dan ?q=kata_kunci.",
       },
     }
   )
   .get(
     "/:id",
-    async ({ params, status }) => {
+    async ({ headers, jwt, params, status }) => {
+      const authUser = await verifyBearerToken(jwt, headers.authorization);
+      if (!authUser) {
+        return status(401, UNAUTHORIZED_BODY);
+      }
+
       const rows = await db
         .select()
         .from(catatan)
-        .where(eq(catatan.id, params.id))
+        .where(
+          and(eq(catatan.id, params.id), eq(catatan.userId, authUser.userId))
+        )
         .limit(1);
 
       const row = rows[0];
@@ -96,17 +113,24 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       }),
       response: {
         200: CatatanDtoSchema,
+        401: ErrorSchema,
         404: ErrorSchema,
       },
       detail: {
         tags: ["Catatan"],
-        summary: "Ambil detail catatan berdasarkan ID",
+        summary: "Ambil detail catatan berdasarkan ID (milik sendiri)",
+        security: [{ bearerAuth: [] }],
       },
     }
   )
   .post(
     "",
-    async ({ body, status }) => {
+    async ({ headers, jwt, body, status }) => {
+      const authUser = await verifyBearerToken(jwt, headers.authorization);
+      if (!authUser) {
+        return status(401, UNAUTHORIZED_BODY);
+      }
+
       const judul = body.judul.trim();
       if (judul.length === 0) {
         return status(400, { error: "Judul tidak boleh kosong" });
@@ -115,6 +139,7 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       const rows = await db
         .insert(catatan)
         .values({
+          userId: authUser.userId,
           judul,
           isi: (body.isi ?? "").trim(),
           selesai: body.selesai ?? false,
@@ -137,17 +162,24 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       response: {
         201: CatatanDtoSchema,
         400: ErrorSchema,
+        401: ErrorSchema,
         500: ErrorSchema,
       },
       detail: {
         tags: ["Catatan"],
-        summary: "Tambah catatan baru",
+        summary: "Tambah catatan baru (terikat ke user login)",
+        security: [{ bearerAuth: [] }],
       },
     }
   )
   .put(
     "/:id",
-    async ({ params, body, status }) => {
+    async ({ headers, jwt, params, body, status }) => {
+      const authUser = await verifyBearerToken(jwt, headers.authorization);
+      if (!authUser) {
+        return status(401, UNAUTHORIZED_BODY);
+      }
+
       const judul = body.judul.trim();
       if (judul.length === 0) {
         return status(400, { error: "Judul tidak boleh kosong" });
@@ -164,7 +196,9 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       const rows = await db
         .update(catatan)
         .set(updateValues)
-        .where(eq(catatan.id, params.id))
+        .where(
+          and(eq(catatan.id, params.id), eq(catatan.userId, authUser.userId))
+        )
         .returning();
 
       const updated = rows[0];
@@ -186,20 +220,29 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       response: {
         200: CatatanDtoSchema,
         400: ErrorSchema,
+        401: ErrorSchema,
         404: ErrorSchema,
       },
       detail: {
         tags: ["Catatan"],
-        summary: "Perbarui catatan berdasarkan ID",
+        summary: "Perbarui catatan berdasarkan ID (milik sendiri)",
+        security: [{ bearerAuth: [] }],
       },
     }
   )
   .delete(
     "/:id",
-    async ({ params, status }) => {
+    async ({ headers, jwt, params, status }) => {
+      const authUser = await verifyBearerToken(jwt, headers.authorization);
+      if (!authUser) {
+        return status(401, UNAUTHORIZED_BODY);
+      }
+
       const rows = await db
         .delete(catatan)
-        .where(eq(catatan.id, params.id))
+        .where(
+          and(eq(catatan.id, params.id), eq(catatan.userId, authUser.userId))
+        )
         .returning({ id: catatan.id });
 
       if (!rows[0]) {
@@ -214,11 +257,13 @@ export const catatanRoutes = new Elysia({ prefix: "/catatan" })
       }),
       response: {
         204: t.Undefined(),
+        401: ErrorSchema,
         404: ErrorSchema,
       },
       detail: {
         tags: ["Catatan"],
-        summary: "Hapus catatan berdasarkan ID",
+        summary: "Hapus catatan berdasarkan ID (milik sendiri)",
+        security: [{ bearerAuth: [] }],
       },
     }
   );
